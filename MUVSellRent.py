@@ -1,9 +1,9 @@
 """
-MUVSell Rent — плагин FunPay Cardinal: перепродажа аренды Steam-аккаунтов с muvsell.store на FunPay.
+MUVSell Rent — плагин FunPay Cardinal: перепродажа аренды Steam и GTA 6 на PS5 через muvsell.store.
 
 Покупатель оплачивает ваш лот на FunPay → плагин арендует аккаунт на MUVSell через API (списывает ваш
-баланс MUVSell по цене сайта) и сразу присылает логин и пароль в чат. Повторная покупка той же игры
-продлевает тот же аккаунт, код Steam Guard — по команде !код. Разница цен — ваш заработок.
+баланс MUVSell по цене сайта) и передаёт покупателю данные Steam-аккаунта либо запрашивает код входа с PS5 для GTA 6.
+Разница цен — ваш заработок.
 
 Установка: положите файл в папку plugins/ FunPay Cardinal и перезапустите его. Настройки — в Telegram-боте
 вашего FunPay Cardinal: Плагины → MUVSell Rent → Настройки (бот MUVSell для этого не нужен — он только для
@@ -42,8 +42,9 @@ if TYPE_CHECKING:
 
 # NAME / VERSION / DESCRIPTION / CHANGELOG / COMPAT / MAP_FILE — по одной строке: их читает сайт (/api/plugins)
 NAME = "MUVSell Rent"
-VERSION = "1.2.24"
-DESCRIPTION = "Перепродажа аренды Steam-аккаунтов MUVSell на FunPay: автовыдача, коды Steam Guard, продления, синхронизация наличия и цен, автовыставление лотов, статистика."
+VERSION = "1.2.29"
+DESCRIPTION = "Перепродажа аренды Steam и GTA 6 на PS5 с MUVSell на FunPay: автовыдача, запрос кода входа PS5, коды Steam Guard, синхронизация наличия и цен, автовыставление лотов, статистика."
+CHANGELOG_CURRENT = "1.2.29: исправлены цены GTA 6 на произвольные сроки. Автовыставление и пересчёт берут тариф PS5. После перезапуска Cardinal для уже выставленных лотов нажмите «Пересчитать все лоты»."
 CREDITS = "@MUVSell"
 UUID = "ce1c0a2b-f7df-4a0d-90d3-31012b5ab720"
 SETTINGS_PAGE = True
@@ -304,6 +305,39 @@ AP_TEXTS = {
 AP_LABELS = {"title_ru": "🇷🇺 Название (RU)", "title_en": "🇬🇧 Название (EN)",
              "desc_ru": "🇷🇺 Описание (RU)", "desc_en": "🇬🇧 Описание (EN)"}
 AP_SAMPLE = ("Counter-Strike 2", 24, 5)  # игра, часы, свободно аккаунтов
+GTA_GAME_ID = "gta6-ps5"
+GTA_FUNPAY_SUB = 4827
+PSN_PRICE_UNAVAILABLE = "Цена срока PS5 временно недоступна"
+AP_GTA_SAMPLE = ("GTA 6 Ultimate Edition (PS5)", 1, 1)
+GTA_SAVES_RU = ("На аккаунте есть подписка PS Plus (PlayStation Plus). Во время аренды можно сохранять игровой прогресс и загружать "
+                "сохранения в облако PS Plus. Облако привязано к общему аккаунту, поэтому другие арендаторы могут "
+                "перезаписать сохранения.")
+AP_GTA_TEXTS = {
+    "title_ru": "GTA 6 Ultimate Edition PS5 | {time}",
+    "title_en": "GTA 6 Ultimate Edition PS5 | {time}",
+    "desc_ru": (
+        "🎮 GTA 6 Ultimate Edition для PlayStation 5 — аренда на {time}.\n\n"
+        "📩 После оплаты на PS5 выберите «Добавить пользователя» → «Играть как гость» → «Войти другим способом». "
+        "Пришлите в чат заказа 6 цифр с экрана консоли или ссылку из QR-кода. "
+        "Оставьте экран входа открытым до подтверждения. Обычно это занимает около минуты.\n\n"
+        f"💾 {GTA_SAVES_RU}\n\n"
+        "⏱ Срок аренды начинается сразу после выдачи доступа. По окончании аренды доступ закроется автоматически.\n\n"
+        "Для игры нужны PS5 и интернет. "
+        "Не меняйте настройки арендованного аккаунта, не совершайте на нём покупки и не присылайте пароль от своего PSN."
+    ),
+    "desc_en": (
+        "Grand Theft Auto VI Ultimate Edition for PlayStation 5, rented for {time}.\n\n"
+        "After payment, choose Add User > Play as a Guest > Sign In Another Way on your PS5. "
+        "Send the six-digit code shown on your console or the link from the QR code in the order chat. "
+        "Keep the sign-in screen open until we confirm your login. This usually takes about a minute.\n\n"
+        "The account includes a PS Plus (PlayStation Plus) subscription. During the rental, you can save your progress and upload "
+        "your saves to PS Plus cloud storage. Cloud storage belongs to the shared account, so another renter may "
+        "overwrite those saves.\n\n"
+        "Your rental starts as soon as access is granted. Access ends automatically when the rental expires.\n\n"
+        "You need a PS5 and an internet connection. Do not change the "
+        "rented account settings or make purchases on it. Never send the password for your personal PSN account."
+    ),
+}
 EN_MIN = 140  # короче FunPay английское описание не принимает
 EN_RATIO = 0.6  # намного короче русского — тоже: длинное русское описание FunPay отклоняет даже со стандартным английским
 
@@ -365,6 +399,7 @@ DEFAULTS = {
     "texts": {},
     "ap_durations": [1, 3, 6, 12, 24, 72, 168, 336, 720],
     "ap_texts": {},
+    "ap_gta_texts": {},
     "ap_own": None,             # своя наценка новых лотов, % (None — глобальная)
     "ap_active": True,
     "steam_region": "Россия",   # регион лотов в Steam «Аккаунты с играми» — как в списке на FunPay
@@ -413,6 +448,7 @@ ISSUE: dict = {}     # журнал выдачи: заказ → {at, ext}; за
 #                      выдача оборвалась, и при запуске она продолжается (MUVSell по requestId второй раз не списывает)
 OFF: list = []       # оффлайн-лоты: {lot_id, subcat, titles, game_id, game} — продажа игры «навсегда» (оффлайн-режим Steam)
 OBUY: dict = {}      # ник покупателя (нижний регистр) → [оффлайн-покупки: {id, number, game_id, game, login, order, chat, ts}]
+PSN_ORDERS: dict = {}  # заказ FunPay → аренда GTA 6 на PS5 MUVSell: {psn_id, buyer, chat, status, hours, exp}
 JOB: dict = {}       # текущая долгая задача (создание, удаление лотов…) — чтобы после перезапуска предложить продолжить
 
 cardinal: "Cardinal | None" = None
@@ -476,7 +512,7 @@ def _write(name: str, data) -> bool:
 def _save(name: str):
     ok = _write(name, {"settings": S, "mappings": MAPS, "rentals": RENT, "hidden": HIDDEN,
                        "handled": DONE, "sales": SALES, "problems": PROBLEMS, "created": CREATED, "extlots": EXT,
-                       "issuing": ISSUE, "offline": OFF, "offbuys": OBUY, "job": JOB}[name])
+                       "issuing": ISSUE, "offline": OFF, "offbuys": OBUY, "psn_orders": PSN_ORDERS, "job": JOB}[name])
     with _lock:
         (_unsaved.discard if ok else _unsaved.add)(name)
 
@@ -525,7 +561,7 @@ def _load_all():
     S.pop("tpl", None)
     S.pop("friend_minutes", None)  # режим «друг» из 1.0.5: теперь каждая покупка — новый аккаунт
     S.pop("notify_sales", None)
-    for key in ("texts", "cat_markup", "ap_texts"):
+    for key in ("texts", "cat_markup", "ap_texts", "ap_gta_texts"):
         S[key] = dict(S.get(key) or {})
     MAPS[:] = _load("mappings", [])
     RENT.clear()
@@ -548,6 +584,8 @@ def _load_all():
     OFF[:] = _load("offline", [])
     OBUY.clear()
     OBUY.update(_load("offbuys", {}))
+    PSN_ORDERS.clear()
+    PSN_ORDERS.update(_load("psn_orders", {}))
     JOB.clear()
     JOB.update(_load("job", {}))
 
@@ -708,6 +746,7 @@ HUMAN = {
     "wait": "слишком часто",
     "no_account": "аренда создана, но аккаунт не выдан — выдайте вручную с сайта",
     "not_covered": "игра не оплачена на MUVSell: не куплена навсегда и нет подписки на оффлайн-игры (режим «только оплаченные»)",
+    "term_limit": "срок аренды GTA 6 не может превышать 720 часов — уменьшите срок или количество",
     "net": "нет связи с MUVSell ни напрямую, ни через запасной адрес (попробуйте позже "
            "или задайте прокси: Настройки → «Прокси MUVSell»)",
 }
@@ -794,7 +833,7 @@ class Api:
         """(ответ, None) или (None, код ошибки). POST после отправки повторяем, только если в нём requestId:
         без него повтор мог бы списать баланс дважды. Зеркало на Cloudflare иногда висит до таймаута — повтор выручает."""
         # срочное (выдача, продление, коды) при лимите ключа ждёт до минуты: лимит отказывает до обработки
-        urgent = (method == "POST" and path != "/rental/quote") or path.endswith("/code")
+        urgent = (method == "POST" and path not in ("/rental/quote", "/psn/quote")) or path.endswith("/code")
         tries = len(URGENT_WAITS) + 1 if urgent and self.tries > 1 else self.tries
         last, retry = tries - 1, _repeatable(method, body)
         for attempt in range(tries):
@@ -843,6 +882,26 @@ class Api:
     def products(self):
         data, err = self.call("GET", "/rental/products")
         return (data.get("products") or [] if data else None), err
+
+    def psn_info(self):
+        return self.call("GET", "/psn")
+
+    def psn_cost(self, hours: int):
+        data, _ = self.call("POST", "/psn/quote", {"term": f"{hours}h"})
+        return float(data["priceRub"]) if data and data.get("priceRub") is not None else None
+
+    def psn_rent(self, hours: int, request_id: str):
+        return self.paid("/psn/buy", {"term": f"{hours}h", "payWith": _pay(), "requestId": request_id})
+
+    def psn_orders(self):
+        data, err = self.call("GET", "/psn/orders")
+        return (data.get("orders") or [] if data else None), err
+
+    def psn_order(self, order_id: str):
+        return self.call("GET", f"/psn/orders/{quote(str(order_id), safe='')}")
+
+    def psn_code(self, order_id: str, code: str):
+        return self.call("POST", f"/psn/orders/{quote(str(order_id), safe='')}/code", {"code": code})
 
     def cost(self, game_id: str, hours: int):
         data, _ = self.call("POST", "/rental/quote", {"gameId": game_id, "durationKey": f"{hours}h", "qty": 1})
@@ -998,6 +1057,21 @@ def _products(force: bool = False):
     if force or data is None or time.time() - ts > 300:
         fresh, _ = api.products()
         if fresh is not None:
+            info, _ = api.psn_info()
+            if info:
+                fresh.append({
+                    "id": GTA_GAME_ID, "name": "GTA 6 (PS5)", "altName": "Grand Theft Auto VI PS5",
+                    "image": SITE + "/img/gta6.jpg", "description": "Аренда GTA 6 на PlayStation 5. После покупки отправьте в чат заказа код или ссылку QR со страницы входа на PS5.",
+                    "available": bool(info.get("available")), "inStock": int(info.get("availableCount") or 0),
+                    "pricePerHourRub": next((t.get("priceRub") for t in info.get("terms", []) if t.get("hours") == 1), None),
+                    "minHours": int((info.get("limits") or {}).get("minHours") or 1),
+                    "maxHours": int((info.get("limits") or {}).get("maxHours") or 720),
+                    "prices": [{"key": t.get("id"), "hours": t.get("hours"), "label": t.get("title"), "priceRub": t.get("priceRub")}
+                               for t in info.get("terms", [])],
+                    "psn": True,
+                })
+                gta = fresh[-1]
+                gta["pricePerHourUsd"] = round(float(gta["pricePerHourRub"] or 0) / float(info.get("usdRateRub") or 90), 4)
             _cache["products"] = (time.time(), fresh)
             data = fresh
     return data
@@ -1008,9 +1082,19 @@ def _stock_map(prods) -> dict:
     return {p["id"]: int(p.get("inStock") or 0) if p.get("available") else 0 for p in prods or []}
 
 
-def _cost(api: Api, prod: dict, hours: int) -> float:
+def _psn_catalog_cost(prod: dict, hours: int) -> float | None:
+    """Запасной расчёт по тарифам PS5 из каталога, как в server/psn.js."""
+    tiers = sorted((p["hours"], p["priceRub"]) for p in prod.get("prices") or []
+                   if p.get("hours") is not None and p.get("priceRub") is not None)
+    for (low, first), (high, last) in zip(tiers, tiers[1:]):
+        if low < hours < high:
+            return math.floor(first + (last - first) * (hours - low) / (high - low) + 0.5)
+    return None
+
+
+def _cost(api: Api, prod: dict, hours: int) -> float | None:
     """База цены: стоимость срока на MUVSell, ₽ (со скидкой за объём или без неё)."""
-    if not S.get("vol_discount") and prod.get("pricePerHourRub") is not None:
+    if not prod.get("psn") and not S.get("vol_discount") and prod.get("pricePerHourRub") is not None:
         return round(float(prod["pricePerHourRub"]) * hours, 2)
     for p in prod.get("prices") or []:
         if p.get("hours") == hours and p.get("priceRub") is not None:
@@ -1018,9 +1102,14 @@ def _cost(api: Api, prod: dict, hours: int) -> float:
     hit = _costs.get((prod["id"], hours))
     if hit and time.time() - hit[0] < 900:
         return hit[1]
-    rub = api.cost(prod["id"], hours) if api else None
+    rub = (api.psn_cost(hours) if prod.get("psn") else api.cost(prod["id"], hours)) if api else None
     if rub is None:
-        rub = round(float(prod.get("pricePerHourRub") or 0) * hours, 2)
+        if prod.get("psn"):
+            rub = _psn_catalog_cost(prod, hours)
+            if rub is None:
+                return None
+        else:
+            rub = round(float(prod.get("pricePerHourRub") or 0) * hours, 2)
     _costs[(prod["id"], hours)] = (time.time(), rub)
     return rub
 
@@ -1041,7 +1130,7 @@ def _markup_src(m: dict) -> str:
 
 
 def _needs_quote(prod: dict, hours: int) -> bool:
-    if not S.get("vol_discount") and prod.get("pricePerHourRub") is not None:
+    if not prod.get("psn") and not S.get("vol_discount") and prod.get("pricePerHourRub") is not None:
         return False
     if any(p.get("hours") == hours and p.get("priceRub") is not None for p in prod.get("prices") or []):
         return False
@@ -1056,6 +1145,8 @@ def _prefetch_costs(api, pairs) -> int:
         return 0
     need, seen = [], set()
     for prod, hours in pairs:
+        if prod.get("psn"):
+            continue  # _cost запрашивает свои сроки PS5 через /psn/quote
         key = (prod["id"], int(hours))
         if key not in seen and _needs_quote(prod, int(hours)):
             seen.add(key)
@@ -1092,9 +1183,12 @@ def _prefetch_costs(api, pairs) -> int:
     return calls
 
 
-def _price(api, prod: dict, hours: int, m: dict | None = None) -> float:
+def _price(api, prod: dict, hours: int, m: dict | None = None) -> float | None:
     """Цена лота вверх до копейки: до целого рубля наценка на копеечных сроках выходила 100–600%."""
-    value = max(float(S.get("min_price") or 1), _cost(api, prod, hours) * (1 + _markup(m) / 100))
+    cost = _cost(api, prod, hours)
+    if cost is None:
+        return None
+    value = max(float(S.get("min_price") or 1), cost * (1 + _markup(m) / 100))
     value = math.ceil(round(value * 100, 6)) / 100  # round: 0.78 × 1.5 = 1.1700000000000002 → 1.17, а не 1.18
     return int(value) if value.is_integer() else value
 
@@ -1578,6 +1672,121 @@ def _new_rental(api: Api, m: dict, order, hours: int):
     return rec, None
 
 
+def _new_psn_rental(api: Api, m: dict, order, hours: int):
+    """Создаёт аренду GTA 6, затем получает от покупателя код PS5 в чат FunPay."""
+    if hours < MIN_HOURS or hours > MAX_HOURS:
+        return None, "term_limit"
+    data, err = api.psn_rent(hours, f"fp-{order.id}")
+    if err:
+        if err == "http_503":
+            return None, "no_stock"
+        return None, err
+    rental = (data or {}).get("order") or {}
+    if not rental.get("id"):
+        return None, "no_account"
+    rec = {
+        "psn_id": rental["id"], "order": str(order.id), "buyer": order.buyer_username or "",
+        "chat": order.chat_id, "game": "GTA 6 (PS5)", "game_id": GTA_GAME_ID,
+        "hours": int(rental.get("hours") or hours), "status": rental.get("status") or "await_code",
+        "exp": _ts(rental.get("endsAt")), "code_deadline": rental.get("codeDeadline"),
+        "last_error": rental.get("error"), "lang": _lang(order.buyer_username),
+    }
+    PSN_ORDERS[str(order.id)] = rec
+    _save("psn_orders")
+    _sale("new", rec, rec["hours"], float(rental.get("priceRub") or 0), order)
+    if rec["status"] == "await_code":
+        prompt = (
+            "🎮 GTA 6 на PS5 — заказ принят.\n\n"
+            "Теперь на консоли нажмите «Добавить пользователя» → «Играть как гость» → «Войти другим способом».\n"
+            "Пришлите сюда 6 цифр с экрана PS5 или ссылку QR-кода входа. Не закрывайте экран входа, пока мы не подтвердим код.\n\n"
+            "Подтверждение обычно занимает около минуты. Срок аренды начнётся сразу после выдачи доступа. "
+            f"Не отправляйте пароль от своего PSN-аккаунта.\n\n💾 {GTA_SAVES_RU}"
+        )
+        if not _send(order.chat_id, prompt):
+            _notify(f"⚠️ Не удалось запросить у покупателя код PS5 по заказу #{order.id} — отправьте инструкцию в чат вручную.", order.id)
+        _notify(f"🎮 Заказ GTA 6 на PS5 #{order.id}: жду код входа от <b>{esc(rec['buyer'])}</b>.", order.id, cat="sales")
+    elif rec["status"] == "active":
+        until = _when(rec["exp"], rec["lang"]) if rec.get("exp") else ""
+        _send(order.chat_id, f"✅ Вход в GTA 6 уже подтверждён. Аренда активна{f' до {until}' if until else ''}.")
+    elif rec["status"] == "approving":
+        _send(order.chat_id, "🔐 Код уже принят, проверяю вход на PS5. Оставьте экран входа открытым.")
+    elif rec["status"] == "refunded":
+        _send(order.chat_id, "⌛ Заказ GTA 6 отменён по таймауту ожидания кода. Напишите продавцу, если возврат FunPay ещё не пришёл.")
+    return rec, None
+
+
+def _psn_code_message(msg):
+    """Покупатель прислал код/QR из ожидающего заказа GTA 6."""
+    text = str(getattr(msg, "text", "") or "").strip()
+    if not (re.fullmatch(r"\d{6,8}", text) or re.match(r"https?://id\.sonyentertainmentnetwork\.com/id/PSsignin", text, re.I)):
+        return False
+    chat = str(getattr(msg, "chat_id", ""))
+    rec = next((r for r in reversed(list(PSN_ORDERS.values()))
+                if str(r.get("chat")) == chat and r.get("status") == "await_code"), None)
+    if not rec:
+        return False
+    api = _api()
+    if not api:
+        _send(rec.get("chat"), "⚠️ Сейчас не могу проверить код. Попробуйте ещё раз через минуту.")
+        return True
+    data, err = api.psn_code(rec["psn_id"], text)
+    if err:
+        _send(rec.get("chat"), f"⚠️ Код не принят: {esc(api.error or _human(err, api))}\nПроверьте, что код ещё действует, и пришлите новый код или QR-ссылку.")
+        return True
+    order = (data or {}).get("order") or {}
+    rec["status"] = order.get("status") or "approving"
+    rec["last_error"] = None
+    _save("psn_orders")
+    _send(rec.get("chat"), "🔐 Проверяю код и подтверждаю вход на PS5. Обычно это занимает около минуты; оставьте экран входа открытым.")
+    return True
+
+
+def _psn_tick():
+    """Сверяет код, успешный вход, таймауты и окончание аренды PS5 после перезапуска плагина."""
+    if not PSN_ORDERS:
+        return
+    api = _api()
+    if not api:
+        return
+    orders, err = api.psn_orders()
+    if err or orders is None:
+        return
+    by_id = {str(o.get("id")): o for o in orders}
+    changed = False
+    for rec in list(PSN_ORDERS.values()):
+        o = by_id.get(str(rec.get("psn_id")))
+        if not o:
+            continue
+        old_exp = rec.get("exp")
+        status = o.get("status") or rec.get("status")
+        prev = rec.get("status")
+        rec["status"] = status
+        rec["exp"] = _ts(o.get("endsAt")) or rec.get("exp")
+        if status == "await_code" and o.get("error") and o.get("error") != rec.get("last_error"):
+            rec["last_error"] = o.get("error")
+            _send(rec.get("chat"), "⚠️ Вход не подтвердился. На PS5 обновите код и пришлите новый код или QR-ссылку в этот чат.")
+        elif status == "active" and prev != "active":
+            until = _when(rec.get("exp"), rec.get("lang")) if rec.get("exp") else ""
+            _send(rec.get("chat"), f"✅ Вход подтверждён, GTA 6 готова к запуску. Аренда началась{f' — до {until}' if until else ''}.")
+            _notify(f"✅ GTA 6 запущена для <b>{esc(rec.get('buyer') or '')}</b> по заказу #{rec['order']}; срок {_dur(int(rec['hours']))}.", rec["order"], cat="sales")
+        elif status == "refunded" and prev != "refunded":
+            if S.get("auto_refund"):
+                try:
+                    cardinal.account.refund(rec["order"])
+                    _notify(f"💸 Возврат по заказу GTA 6 #{rec['order']} оформлен после возврата аренды MUVSell.", rec["order"], cat="refunds")
+                except Exception as e:
+                    _notify(f"⚠️ MUVSell вернул аренду GTA 6, но возврат FunPay по заказу #{rec['order']} не прошёл: {esc(str(e)[:160])}.", rec["order"], cat="refunds")
+            _send(rec.get("chat"), "⌛ Время для входа истекло, аренда отменена. Если оплата FunPay ещё не возвращена, напишите продавцу.")
+            _notify(f"⚠️ Заказ GTA 6 #{rec['order']} отменён на MUVSell — требуется проверить возврат FunPay.", rec["order"], cat="refunds")
+        elif status == "done" and prev not in ("done", "refunded"):
+            _send(rec.get("chat"), "⌛ Время аренды GTA 6 закончилось. Аккаунт будет выведен с консоли.")
+            _notify(f"⌛ Завершилась аренда GTA 6 на PS5, заказ #{rec['order']}.", rec["order"], cat="ended")
+        if status != prev or rec.get("exp") != old_exp:
+            changed = True
+    if changed:
+        _save("psn_orders")
+
+
 def _extend(api: Api, rec: dict, hours: int, chat_id, order=None, text: str = "extended", kind: str = "ext"):
     """Продлевает аренду, пишет покупателю и заносит в журнал. → None или код ошибки (если не продлено ни часа).
     order — заказ FunPay (его выручка попадёт в статистику) или просто номер заказа для ссылки."""
@@ -1602,7 +1811,7 @@ def _fail(order, err, api=None, m=None):
         return _notify(f"⚠️ Заказ #{order.id} (<b>{esc(order.buyer_username or '')}</b>) из простоя выдать не удалось: "
                        f"{esc(_human(err, api))}. Проверьте чат: выдайте вручную или оформите возврат.", order.id)
     _send(order.chat_id, _t("problem", _lang(order.buyer_username)))
-    refund = bool(S.get("auto_refund")) and err in ("no_stock", "balance", "not_covered")
+    refund = bool(S.get("auto_refund")) and err in ("no_stock", "balance", "not_covered", "term_limit")
     what = "оффлайн-игру" if m and m.get("offline") else "аренду"
     _notify(f"❌ Не удалось выдать {what}: {esc(_human(err, api))}" + ("\n💸 Оформляю возврат." if refund else ""),
             order.id)
@@ -1632,6 +1841,14 @@ def _process(order, found=None):
     buyer = (order.buyer_username or "").lower()
     qty = max(1, int(order.amount or 1))
     log.info(f"{LP} заказ {order.id}: {m['game']} × {qty}, {m['hours']} ч за шт, покупатель {buyer}")
+
+    if m.get("psn") or m.get("game_id") == GTA_GAME_ID:
+        _, err = _new_psn_rental(api, m, order, int(m["hours"]) * qty)
+        if err:
+            return _fail(order, err, api, m)
+        if m.get("auto"):
+            _bg(_refill, m, qty)
+        return
 
     # Каждая покупка — новый аккаунт, количество — часы на нём. Продлить свой аккаунт покупатель может
     # только командой продления (временный лот, _pay_ext).
@@ -2427,6 +2644,8 @@ def _make_ext_lot(chat_id, buyer: str, rec: dict, m, hours: int):
         lot_id, err, price, tag = None, "нет раздела FunPay или игры в каталоге MUVSell", 0, ""
         if api and prod and sub:
             price = _price(api, prod, hours, m or {"subcat": sub})
+            if price is None:
+                return _send(chat_id, PSN_PRICE_UNAVAILABLE + ". Попробуйте позже.")
             tag = "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", k=5))
             texts, misc, saved = _ext_texts(rec["game"], hours, tag), _ext_misc(sub, g), False
             if misc:  # «Прочее» игры: поля формы там свои, поля раздела аренды из карты не подходят
@@ -2651,7 +2870,11 @@ def on_new_message(c: "Cardinal", event):
     try:
         if msg.type != MessageTypes.NON_SYSTEM:
             return _on_review(msg)
-        if msg.author_id in (0, c.account.id) or msg.by_bot or not _is_cmd(msg.text):
+        if msg.author_id in (0, c.account.id) or msg.by_bot:
+            return
+        if _psn_code_message(msg):
+            return
+        if not _is_cmd(msg.text):
             return
         _on_command(msg.chat_id, msg.author or msg.chat_name, msg.text)
     except Exception:
@@ -2886,13 +3109,17 @@ def _tag_lots(limit: int = 10):
 def _sync_stock_texts(limit: int = 20):
     """{stock} в шаблонах лотов: переписывает название и описание лотов автовыставления, у которых число свободных
     аккаунтов на MUVSell изменилось. Снятые с продажи ждут возврата. За проход — не больше limit лотов (лимиты FunPay)."""
-    if not S.get("fp_edit") or not _uses_stock():
+    if not S.get("fp_edit"):
+        return
+    uses_stock = {False: _uses_stock(), True: _uses_stock(gta=True)}
+    if not any(uses_stock.values()):
         return
     prods = _products()
     if prods is None:
         return
     stock = _stock_map(prods)
     todo = [m for m in MAPS if m.get("auto") and m.get("lot_id") and not m.get("off") and str(m["lot_id"]) not in HIDDEN
+            and uses_stock[m["game_id"] == GTA_GAME_ID]
             and m["game_id"] in stock and m.get("stock") != stock[m["game_id"]]]
     for m in todo[:limit]:
         try:
@@ -2900,7 +3127,7 @@ def _sync_stock_texts(limit: int = 20):
                 time.sleep(CREATE_DELAY)
         except _RateLimited:
             break
-        except _TextRejected as e:  # шаблон у всех лотов один: остальные FunPay отклонит так же
+        except _TextRejected as e:
             if not _state.get("en_short"):
                 _state["en_short"] = True
                 _q_note(f"⚠️ Число свободных аккаунтов в лотах не обновляется. {esc(str(e))}")
@@ -2921,7 +3148,7 @@ def _reprice(targets: list, prods: dict, on_step=None):
         price = _price(api, prods[m["game_id"]], int(m["hours"]), m)
         old = m.get("price")
         try:
-            res = _set_price(m, price)
+            res = _set_price(m, price) if price is not None else None
         except _RateLimited:
             limited = True
             break
@@ -2944,7 +3171,11 @@ def _sync_prices():
     api = _api()
     mine = [m for m in MAPS if _auto_price(m) and m["game_id"] in prods and not m.get("off")]
     _prefetch_costs(api, [(prods[m["game_id"]], int(m["hours"])) for m in mine])
-    targets = [m for m in mine if m.get("price") != _price(api, prods[m["game_id"]], int(m["hours"]), m)]
+    targets = []
+    for m in mine:
+        price = _price(api, prods[m["game_id"]], int(m["hours"]), m)
+        if price is not None and price != m.get("price"):
+            targets.append(m)
     _state["price_at"] = time.time()
     if not targets:
         return
@@ -3023,7 +3254,7 @@ def _check_update():
             f.write(code)
         os.replace(SELF_PATH + ".new", SELF_PATH)
         _state["update"] = ver
-        notes = re.search(r'^CHANGELOG = "(.*)"$', code, re.M)
+        notes = re.search(r'^CHANGELOG_CURRENT = "(.*)"$', code, re.M) or re.search(r'^CHANGELOG = "(.*)"$', code, re.M)
         _notify(f"⬆️ Загружена версия <b>v{ver}</b> (сейчас v{VERSION})."
                 + (f"\n\n<b>Что нового:</b>\n{esc(notes.group(1).replace(chr(92) + 'n', chr(10)))}" if notes else "")
                 + ("\n\nПерезапущу бота сам, когда 3 минуты не будет заказов (выключается в «⚙️ Прочее»)."
@@ -3065,6 +3296,7 @@ def _poll_loop():
             _cleanup()
             if S.get("enabled") and not _state["job"]:
                 _off_tick()
+            _psn_tick()
             if S.get("enabled") and not _state["job"] and time.time() - last_news > NEWS_EVERY:
                 last_news = time.time()
                 _new_games_check()
@@ -3189,26 +3421,43 @@ def _orphans() -> dict:
     return {k: v for k, v in CREATED.items() if str(v.get("lot_id")) not in mapped}
 
 
-def _ap_text(field: str) -> str:
-    return (S.get("ap_texts") or {}).get(field) or AP_TEXTS[field]
+def _ap_text_key(gta: bool) -> str:
+    return "ap_gta_texts" if gta else "ap_texts"
 
 
-def _uses_stock() -> bool:
-    return any("{stock}" in _ap_text(f) for f in AP_TEXTS)
+def _ap_text(field: str, gta: bool = False) -> str:
+    defaults = AP_GTA_TEXTS if gta else AP_TEXTS
+    return (S.get(_ap_text_key(gta)) or {}).get(field) or defaults[field]
 
 
-def _lot_texts(game: str, hours: int, stock=None):
+def _uses_stock(gta: bool = False) -> bool:
+    return any("{stock}" in _ap_text(field, gta) for field in AP_LABELS)
+
+
+def _lot_texts(game: str, hours: int, stock=None, *, gta: bool = False):
     """stock — для {stock}; None (наличие неизвестно) — «?», фоновая сверка допишет число."""
-    def fill(field, lang):
-        return (_ap_text(field).replace("{game}", game).replace("{time}", _dur(hours, lang))
-                .replace("{stock}", "?" if stock is None else str(stock)).replace("{commands}", _commands_text()))
-    ru, en = fill("title_ru", "ru"), _ascii(fill("title_en", "en"))
-    en = en or _ascii(f"{game} Steam account rental {_dur(hours, 'en')} auto delivery")
-    desc_en = _ascii(fill("desc_en", "en"))
+    defaults = AP_GTA_TEXTS if gta else AP_TEXTS
+
+    def fill(template, lang):
+        text = (template.replace("{game}", game).replace("{time}", _dur(hours, lang))
+                .replace("{stock}", "?" if stock is None else str(stock)))
+        return text if gta else text.replace("{commands}", _commands_text())
+
+    ru = fill(_ap_text("title_ru", gta), "ru")
+    en = _ascii(fill(_ap_text("title_en", gta), "en"))
+    if not en:
+        en = fill(defaults["title_en"], "en") if gta else f"{game} Steam account rental {_dur(hours, 'en')} auto delivery"
+        en = _ascii(en)
+    def clean_en(text):
+        # В описании GTA сохраняем абзацы, но убираем символы вне ASCII.
+        return "\n".join(_ascii(line) for line in text.splitlines()).strip() if gta else _ascii(text)
+
+    desc_en = clean_en(fill(_ap_text("desc_en", gta), "en"))
     if len(desc_en) < EN_MIN:  # FunPay не принимает короткое английское описание
-        desc_en = _ascii(f"{desc_en} " + AP_TEXTS["desc_en"].replace("{game}", game).replace("{time}", _dur(hours, "en")))
+        separator = "\n\n" if gta else " "
+        desc_en = clean_en(desc_en + separator + fill(defaults["desc_en"], "en")).strip()
     # длиннее 100 символов FunPay название не принимает — лот не создавался, а название переписывалось с ошибкой
-    return ru[:100].rstrip(), en[:100].rstrip(), fill("desc_ru", "ru"), desc_en
+    return ru[:100].rstrip(), en[:100].rstrip(), fill(_ap_text("desc_ru", gta), "ru"), desc_en
 
 
 def _en_warning(desc_ru: str, desc_en: str) -> str:
@@ -3293,12 +3542,31 @@ def _new_lot_form(sub: int):
     return fields, selects
 
 
+def _gta_lot_fields(selects: dict) -> dict:
+    required = {
+        "fields[type]": ("Аренда", "Rent", "Rental"),
+        "fields[platform]": ("PS", "PS5", "PlayStation", "PlayStation 5"),
+        "fields[type2]": ("Ultimate Edition",),
+    }
+    fields = {}
+    for name, labels in required.items():
+        wanted = {label.casefold() for label in labels}
+        value = next((v for v, text in selects.get(name, ())
+                      if v and (text.strip().casefold() in wanted or v.strip().casefold() in wanted)), None)
+        if value is None:
+            raise ValueError(f"В форме лота GTA 6 на FunPay не найден вариант «{labels[0]}»")
+        fields[name] = value
+    return fields
+
+
 def _create_lot(sub: int, map_fields: dict, game: str, texts: tuple, price: int, active: bool = True, amount: int = 1000):
     """Создаёт лот на FunPay. → (id лота, None) или (None, причина)."""
     acc = cardinal.account
     before = {int(lot.id) for lot in acc.get_my_subcategory_lots(sub)}
     fields, selects = _new_lot_form(sub)
     fields.update({k: str(v) for k, v in (map_fields or {}).items() if v})
+    if sub == GTA_FUNPAY_SUB:
+        fields.update(_gta_lot_fields(selects))
     region = (S.get("steam_region") or "").strip().lower()
     want = {"аренда", region} if sub == STEAM_SUB else set()  # Steam: тип и регион выбираем по тексту варианта
     if want and not any(t.lower() == region for opts in selects.values() for _, t in opts):
@@ -3410,6 +3678,8 @@ def _new_map(g: dict, lot_id, hours: int, titles: list, price: int, stock=None, 
          **(extra or {})}
     if g.get("manual"):
         m["manual"] = g["manual"]
+    if g.get("psn") or g.get("funpay", {}).get("psn") or g.get("game_id") == GTA_GAME_ID:
+        m["psn"] = True
     with _lock:
         MAPS.append(m)
         CREATED[_ckey(g, hours)] = {"lot_id": str(lot_id), "subcat": m["subcat"], "titles": titles}
@@ -3454,7 +3724,8 @@ def _by_template(lf, g: dict, hours: int) -> bool:
     """Название точно по шаблону. Берём его из формы лота: в списке раздела FunPay дописывает параметры («…, PC, Аренда»)."""
     def shape(s):  # игра и срок уже совпали; цифры могут отличаться только в {stock}
         return re.sub(r"\d+|\?", "#", _norm(s))
-    texts = {shape(x) for x in _lot_texts(g["name"], hours)[:2]}
+    gta = g["game_id"] == GTA_GAME_ID
+    texts = {shape(x) for x in _lot_texts(g["name"], hours, gta=gta)[:2]}
     return any(shape(t) in texts for t in (lf.title_ru, lf.title_en) if t)
 
 
@@ -3710,6 +3981,12 @@ def _run_create(chat_id, msg_id, plan: list):
                 continue
             _drop_stale(g, hours)  # лот удалён с FunPay или стоит в чужом разделе — создаём заново
             price = _price(api, prod, hours, {"subcat": sub, "markup": S.get("ap_own")})
+            if price is None:
+                failed += 1
+                reasons[PSN_PRICE_UNAVAILABLE] += 1
+                examples.setdefault(PSN_PRICE_UNAVAILABLE, f"{g['name']}, {_short(hours)}")
+                step(i)
+                continue
             old = CREATED.get(_ckey(g, hours))
             if old and str(old.get("lot_id")) not in {str(m["lot_id"]) for m in MAPS}:
                 try:  # привязку удаляли, а лот на FunPay остался — возвращаем привязку, дубль не создаём
@@ -3728,10 +4005,12 @@ def _run_create(chat_id, msg_id, plan: list):
                 log.info(f"{LP} автовыставление: {g['name']} {_short(hours)} пропущен — в разделе {sub} уже {_cap(sub)} лотов плагина")
             else:
                 n = int(prod.get("inStock") or 0)
-                texts = _lot_texts(g["name"], hours, n)
+                gta = g["game_id"] == GTA_GAME_ID
+                texts = _lot_texts(g["name"], hours, n, gta=gta)
                 try:
                     lot_id, err = _create_or_wait(sub, g["funpay"].get("fields"), g["name"], texts, price,
-                                                  bool(S.get("ap_active", True)))
+                                                  bool(S.get("ap_active", True) and (n > 0 or not prod.get("psn"))),
+                                                  LOT_AMOUNT)
                 except _LoggedOut:
                     raise  # остальные лоты упадут так же — останавливаемся
                 except _RateLimited as e:
@@ -3746,7 +4025,7 @@ def _run_create(chat_id, msg_id, plan: list):
                 except Exception as e:
                     lot_id, err = None, str(e)[:160]
                 if lot_id:
-                    _new_map(g, lot_id, hours, [texts[0], texts[1]], price, n if _uses_stock() else None)
+                    _new_map(g, lot_id, hours, [texts[0], texts[1]], price, n if _uses_stock(gta) else None)
                     created += 1
                     streak = 0
                 else:
@@ -3813,14 +4092,18 @@ def _run_titles(chat_id, msg_id):
                                  + ("\nПроблемные лоты — в «🚑 Проблемные лоты»." if failed else ""), "main")
 
 
-def _retext(m: dict, stock=None) -> bool:
+def _retext(m: dict, stock=None, gta_fields=None) -> bool:
     """Название и описание лота автовыставления — по текущим шаблонам. _RateLimited и _TextRejected — наружу."""
-    ru, en, desc_ru, desc_en = _lot_texts(m["game"], int(m["hours"]), stock)
+    gta = m["game_id"] == GTA_GAME_ID
+    ru, en, desc_ru, desc_en = _lot_texts(m["game"], int(m["hours"]), stock, gta=gta)
     rejected = []
 
     def go(lf):
         lf.title_ru, lf.title_en = ru, en
         lf.description_ru, lf.description_en = _with_tag(desc_ru, m), _with_tag(desc_en, m)
+        if gta_fields is not None:
+            lf.fields.update(gta_fields)
+            lf.amount = LOT_AMOUNT
         try:
             cardinal.account.save_lot(lf)
         except Exception as e:
@@ -3832,21 +4115,35 @@ def _retext(m: dict, stock=None) -> bool:
         return False
     if rejected:
         raise _TextRejected(EN_SHORT_HINT)
-    m["titles"], m["stock"] = [ru, en], stock if _uses_stock() else None  # названия — для поиска заказа по названию
+    m["titles"], m["stock"] = [ru, en], stock if _uses_stock(gta) else None  # названия — для поиска заказа по названию
     return True
 
 
-def _run_retext(chat_id, msg_id):
-    """Переписывает название и описание у лотов автовыставления по текущим шаблонам."""
-    targets = [m for m in MAPS if m.get("auto")]
+def _retext_targets(gta_only: bool) -> list:
+    return [m for m in MAPS if m.get("auto") and (not gta_only or m["game_id"] == GTA_GAME_ID)]
+
+
+def _run_retext(chat_id, msg_id, gta_only=False):
+    """Обновляет тексты по шаблонам, а в меню GTA 6 также издание и наличие."""
+    targets = _retext_targets(gta_only)
     stock = _stock_map(_products())
     done = failed = 0
     limited = rejected = False
+    title = "Обновление лотов GTA 6" if gta_only else "Перезапись текстов"
+    finished = "Обновление лотов завершено." if gta_only else "Тексты переписаны."
+    gta_fields = None
+    if gta_only and targets:
+        try:
+            _, selects = _new_lot_form(GTA_FUNPAY_SUB)
+            gta_fields = _gta_lot_fields(selects)
+        except Exception as e:
+            _finish_job(chat_id, msg_id, f"⚠️ Не удалось проверить форму лотов GTA 6. {esc(str(e))}", "apt:gta")
+            return
     for i, m in enumerate(targets, 1):
         if _stopping():
             break
         try:
-            res = _retext(m, stock.get(m["game_id"]))
+            res = _retext(m, stock.get(m["game_id"]), gta_fields=gta_fields)
         except _RateLimited:
             limited = True
             break
@@ -3859,12 +4156,12 @@ def _run_retext(chat_id, msg_id):
             time.sleep(CREATE_DELAY)
         else:
             failed += 1
-        _progress(chat_id, msg_id, "Перезапись текстов", i, len(targets), f"✅ {done} · ❌ {failed}")
+        _progress(chat_id, msg_id, title, i, len(targets), f"✅ {done} · ❌ {failed}")
     _save("mappings")
     _finish_job(chat_id, msg_id, ("⛔️ <b>FunPay временно ограничил изменения.</b> Повторите позже.\n\n" if limited
                                   else f"⚠️ <b>{esc(EN_SHORT_HINT)}</b>\n\n" if rejected
-                                  else "✏️ <b>Тексты переписаны.</b>\n\n")
-                + f"✅ Обновлено: <b>{done}</b>\n❌ Ошибок: <b>{failed}</b>")
+                                  else f"✏️ <b>{finished}</b>\n\n")
+                + f"✅ Обновлено: <b>{done}</b>\n❌ Ошибок: <b>{failed}</b>", "apt:gta" if gta_only else "ac")
 
 
 def _run_delete(chat_id, msg_id, targets=None, lots: bool = True, back: str = "ac"):
@@ -3957,7 +4254,7 @@ def _job_resume(resume: dict):
                              resume.get("back") or "maps:0")
     if kind == "offsteam":
         return _run_off_steam, (resume.get("game"),)
-    return {"reprice": (_run_reprice, ()), "titles": (_run_titles, ()), "retext": (_run_retext, ()),
+    return {"reprice": (_run_reprice, ()), "titles": (_run_titles, ()), "retext": (_run_retext, (bool(resume.get("gta_only")),)),
             "offcreate": (_run_off_create, ()), "adopt": (_run_adopt, ())}.get(kind)
 
 
@@ -4336,6 +4633,10 @@ def scr_map(call, lot_id):
                   HIDDEN.get(str(lot_id)), "?"), "✅": "✅ активен"}[_map_status(m)]
     p = PROBLEMS.get(str(lot_id))
     hours = int(m["hours"])
+    api = _api()
+    price = _price(api, prod, hours, m) if prod else None
+    price_hint = (f"база MUVSell {_rub(_cost(api, prod, hours))} → по наценке {price}₽"
+                  if price is not None else PSN_PRICE_UNAVAILABLE)
     _edit(call, f"🔗 <b>Привязка</b>\n\n🎮 {esc(m['game'])} (<code>{esc(m['game_id'])}</code>)\n"
                 f"🆔 Лот: <a href=\"https://funpay.com/lots/offer?id={lot_id}\">{lot_id}</a>\n"
                 f"🏷 Название: <code>{esc((m.get('titles') or ['—'])[0])}</code>\n"
@@ -4343,8 +4644,7 @@ def scr_map(call, lot_id):
                                           else "нет — плагину запрещено менять лоты") + "\n"
                 f"⏱ За 1 шт: <b>{_dur(hours)}</b>\n"
                 f"💰 Цена FP: <b>{_num(m['price']) + '₽' if m.get('price') else '?'}</b>"
-                + (f" (база MUVSell {_rub(_cost(_api(), prod, hours))} → по наценке {_price(_api(), prod, hours, m)}₽)"
-                   if prod else "")
+                + (f" ({price_hint})" if prod else "")
                 + f"\n➗ Наценка: <b>{_num(_markup(m))}%</b> ({_markup_src(m)})\n"
                 f"💲 Цена: {'авто по наценке' if _auto_price(m) else 'вручную (плагин не меняет)'}\n"
                 f"🛡 Автоскрытие: {_tri(m.get('autohide'), S.get('hide_no_stock'))}\n"
@@ -4408,6 +4708,8 @@ def act_map_reprice_now(call, lot_id):
     if not prod:
         return _alert(call, "Игра не найдена в каталоге MUVSell")
     price = _price(_api(), prod, int(m["hours"]), m)
+    if price is None:
+        return _alert(call, PSN_PRICE_UNAVAILABLE)
     try:
         res = _set_price(m, price)
     except _LoggedOut:
@@ -4550,7 +4852,7 @@ def scr_games(call, page="0"):
     usd = S.get("pay") == "usd"
     rows = [[_btn(f"{'✅' if int(p.get('inStock') or 0) else '⛔'}{'🔗' if p['id'] in mapped else '🆕'} {p['name'][:26]} | "
                   + (f"${_num(p.get('pricePerHourUsd') or 0)}/ч" if usd else f"{_num(p.get('pricePerHourRub') or 0)}₽/ч")
-                  + f" | {int(p.get('inStock') or 0)} акк.", f"gm:{p['id']}")] for p in chunk]
+                  + f" | {int(p.get('inStock') or 0)} {'слотов' if p.get('psn') else 'акк.'}", f"gm:{p['id']}")] for p in chunk]
     _edit(call, f"🎮 <b>Выберите игру</b> ({len(items)} шт.)" + (f" · поиск «{esc(q)}»" if q else "")
           + f"\n\nФормула: цена MUVSell × (1 + {_num(S.get('markup') or 0)}%)\n"
             "🔗 — на игру уже есть привязка (хотя бы на один срок); 🆕 — привязок ещё нет\n"
@@ -4578,10 +4880,12 @@ def scr_game(call, game_id):
     for h in durs:
         price = _price(api, prod, h, pm)
         m = have.get(h)
-        lines.append(f"{'🔗' if m else '🆕'} {_dur(h)}: {_rub(_cost(api, prod, h))} → <b>{price}₽</b>"
+        summary = f"{_rub(_cost(api, prod, h))} → <b>{price}₽</b>" if price is not None else PSN_PRICE_UNAVAILABLE
+        lines.append(f"{'🔗' if m else '🆕'} {_dur(h)}: {summary}"
                      + (f" (лот {m['lot_id']})" if m else ""))
-        row.append(_btn(f"🔗 {_dur(h)}" if m else f"🆕 {_dur(h)} · {price}₽",
-                        f"map:{m['lot_id']}" if m else f"gc:{game_id}:{h}"))
+        if m or price is not None:
+            row.append(_btn(f"🔗 {_dur(h)}" if m else f"🆕 {_dur(h)} · {price}₽",
+                            f"map:{m['lot_id']}" if m else f"gc:{game_id}:{h}"))
         if len(row) == 2:
             rows.append(row)
             row = []
@@ -5178,6 +5482,7 @@ def scr_ac(call, *_):
         [_btn("🔎 Найти мои лоты на FunPay", "acs")],
         [_btn("🎮 В Steam «Аккаунты с играми»", "gx:steam:0"), _btn("🧩 В «Прочие игры»", "gx:other:0")],
         [_btn("📝 Тексты лотов (название/описание)", "apt")],
+        [_btn("🎮 Шаблоны GTA 6 (PS5)", "apt:gta")],
         [_btn("✏️ Переписать тексты у существующих лотов", "aprw")],
         [_btn("⏱ Длительности", "apd"), _btn(f"🔢 Лимит ({S['lot_cap']})", "p:lot_cap")],
         [_btn(f"➗ Наценка новых лотов: {mk}"[:60], "apm")],
@@ -5240,7 +5545,8 @@ def scr_preview(call, page="0"):
             sub = int(g["funpay"]["subcategory_id"])
             low = _market_prices(sub, h)
             price = _price(api, prod, h, {"subcat": sub, "markup": S.get("ap_own")})
-            lines.append(f"  {_dur(h)}: {_rub(_cost(api, prod, h))} → <b>{price}₽</b>"
+            summary = f"{_rub(_cost(api, prod, h))} → <b>{price}₽</b>" if price is not None else PSN_PRICE_UNAVAILABLE
+            lines.append(f"  {_dur(h)}: {summary}"
                          f" · FP: {' / '.join(_num(x) for x in low) + '₽' if low else '—'}")
     _edit(call, "\n".join(lines), _kb(_nav("acp", page, len(games), 4), [_btn(f"🚀 Создать {len(plan)} лотов", "acgo")],
                                       _back("ac")))
@@ -5348,16 +5654,21 @@ def act_news_create(call, *_):
     _start_job(call, "Создание лотов", _run_create, plan, resume={"kind": "create", "games": sorted(ids)})
 
 
-def act_retext(call, *_):
-    n = sum(1 for m in MAPS if m.get("auto"))
+def act_retext(call, scope=""):
+    gta_only = scope == "gta"
+    n = len(_retext_targets(gta_only))
     if not n:
-        return _alert(call, "Нет лотов, созданных плагином")
-    _edit(call, f"✏️ Переписать название и описание у <b>{n}</b> лотов автовыставления по текущим шаблонам?\n"
-                "Ваши ручные лоты не тронутся.", _kb([_btn("✅ Переписать", "aprwy"), _btn("❌ Нет", "ac")]))
+        return _alert(call, "Нет лотов GTA 6, созданных плагином" if gta_only else "Нет лотов, созданных плагином")
+    confirm, back = ("aprwy:gta", "apt:gta") if gta_only else ("aprwy", "ac")
+    message = (f"✏️ Обновить <b>{n}</b> лотов GTA 6? Плагин применит текущие шаблоны, выберет Ultimate Edition и выставит наличие 1000."
+               if gta_only else f"✏️ Переписать название и описание у <b>{n}</b> лотов автовыставления по текущим шаблонам?")
+    _edit(call, message, _kb([_btn("✅ Обновить", confirm), _btn("❌ Нет", back)]))
 
 
-def act_retext_yes(call, *_):
-    _start_job(call, "Перезапись текстов", _run_retext, resume={"kind": "retext"})
+def act_retext_yes(call, scope=""):
+    gta_only = scope == "gta"
+    _start_job(call, "Обновление лотов GTA 6" if gta_only else "Перезапись текстов",
+               _run_retext, gta_only, resume={"kind": "retext", "gta_only": gta_only})
 
 
 def act_delete_auto(call, *_):
@@ -5379,14 +5690,20 @@ def act_ap_durations(call, *_):
                         "покупке.", "ac")
 
 
-def _ap_preview(field: str) -> str:
-    ru, en, desc_ru, desc_en = _lot_texts(*AP_SAMPLE)
+def _ap_preview(field: str, gta: bool = False) -> str:
+    sample = AP_GTA_SAMPLE if gta else AP_SAMPLE
+    ru, en, desc_ru, desc_en = _lot_texts(*sample, gta=gta)
     return {"title_ru": ru, "title_en": en, "desc_ru": desc_ru, "desc_en": desc_en}[field]
 
 
-def scr_ap_texts(call, *_):
-    _edit(call, "📝 <b>Тексты создаваемых лотов</b>\n\nЗдесь задаются шаблоны названия и описания, по которым "
-                "автовыставление создаёт лоты — обычное, в Steam и в «Прочие игры».\n\n🔤 <b>Переменные</b> "
+def scr_ap_texts(call, scope=""):
+    gta = scope == "gta"
+    sample = AP_GTA_SAMPLE if gta else AP_SAMPLE
+    title = "Шаблоны GTA 6 (PS5)" if gta else "Тексты создаваемых лотов"
+    intro = ("Название и описание лотов GTA 6 на русском и английском." if gta else
+             "Шаблоны названия и описания для автовыставления лотов Steam.")
+    suffix = ":gta" if gta else ""
+    _edit(call, f"📝 <b>{title}</b>\n\n{intro}\n\n🔤 <b>Переменные</b> "
                 "(подставляются автоматически):\n"
                 "• <code>{game}</code> — название игры\n• <code>{time}</code> — срок аренды (напр. «1 день», «3 часа»)\n"
                 "• <code>{stock}</code> — сколько аккаунтов игры свободно на MUVSell: плагин сам обновляет число у "
@@ -5396,32 +5713,39 @@ def scr_ap_texts(call, *_):
                 f"~{EN_MIN} символов, иначе FunPay отклонит лот. Если ваше EN-описание короче — плагин сам дополнит его "
                 "стандартным текстом.\n• Английское описание не должно быть намного короче русского: дописали русское — "
                 f"допишите и английское, иначе FunPay отклонит лот.\n\nНажмите на поле, чтобы изменить. В скобках — длина превью для примера "
-                f"«{AP_SAMPLE[0]}», {_dur(AP_SAMPLE[1])}.",
-          _kb(*[[_btn(f"{label} ({len(_ap_preview(f))})", f"apf:{f}")] for f, label in AP_LABELS.items()],
-              [_btn("♻️ Сбросить все тексты", "aptr")], _back("ac")))
+                f"«{sample[0]}», {_dur(sample[1])}.",
+          _kb(*[[_btn(f"{label} ({len(_ap_preview(field, gta))})", f"apf:{field}{suffix}")]
+                for field, label in AP_LABELS.items()],
+              [_btn("♻️ Сбросить все тексты", f"aptr{suffix}")],
+              [_btn("✏️ Обновить лоты GTA 6", "aprw:gta")] if gta else None,
+              _back("ac")))
 
 
-def act_ap_field(call, field):
+def act_ap_field(call, arg):
+    field, _, scope = arg.partition(":")
+    gta = scope == "gta"
+    title = f"GTA 6 · {AP_LABELS[field]}" if gta else AP_LABELS[field]
     hint = (f"⚠️ Для EN-описания минимум ~{EN_MIN} символов (иначе FunPay отклонит; короткое плагин дополнит сам), и оно "
             "не должно быть намного короче русского." if field == "desc_en"
             else "⚠️ Лимит названия: ≤ 100 символов — это предел FunPay." if field.startswith("title")
             else "⚠️ Английское описание не должно быть намного короче русского: дописали русское — допишите и английское.")
-    preview = _ap_preview(field)
-    _ask(call, f"aptext:{field}", f"✏️ <b>{AP_LABELS[field]}</b>\n\nТекущий шаблон:\n<code>{esc(_ap_text(field))}</code>\n\n"
+    preview = _ap_preview(field, gta)
+    _ask(call, f"aptext:{arg}", f"✏️ <b>{title}</b>\n\nТекущий шаблон:\n<code>{esc(_ap_text(field, gta))}</code>\n\n"
                                   f"Превью ({len(preview)}):\n<code>{esc(preview)}</code>\n\n"
                                   f"🔤 Переменные: <code>{{game}}</code> — игра, <code>{{time}}</code> — срок, "
                                   f"<code>{{stock}}</code> — свободно аккаунтов (обновляется само)"
                                   + (", <code>{commands}</code> — команды покупателя (список собирается из ваших "
-                                     "настроек: выключите !кик — он пропадёт и из описания)" if field == "desc_ru" else "")
+                                     "настроек: выключите !кик — он пропадёт и из описания)" if field == "desc_ru" and not gta else "")
                                   + f".\n{hint}\n\n"
                                   "Отправьте новый текст одним сообщением (или <code>-</code> чтобы сбросить это поле "
-                                  "к стандартному).", "apt")
+                                  "к стандартному).", "apt:gta" if gta else "apt")
 
 
-def act_ap_texts_reset(call, *_):
-    S["ap_texts"] = {}
+def act_ap_texts_reset(call, scope=""):
+    S[_ap_text_key(scope == "gta")] = {}
+    _state["en_short"] = False
     _save("settings")
-    scr_ap_texts(call)
+    scr_ap_texts(call, scope)
 
 
 # ---------------------------------------------------------------- Telegram: оффлайн-лоты
@@ -6010,17 +6334,20 @@ def in_text(uid, text, key):
             f"Превью:\n<code>{esc(_text_preview(key))}</code>{warn}", [[_btn("✏️ Изменить ещё раз", f"tx:{key}")], _back("texts")], None)
 
 
-def in_ap_text(uid, text, field):
+def in_ap_text(uid, text, arg):
+    field, _, scope = arg.partition(":")
+    gta = scope == "gta"
+    templates = S.setdefault(_ap_text_key(gta), {})
     if text.strip() == "-":
-        S["ap_texts"].pop(field, None)
+        templates.pop(field, None)
     else:
-        S["ap_texts"][field] = text
+        templates[field] = text
     _save("settings")
     _state["en_short"] = False  # шаблон изменился — если FunPay отклонит и его, скажем снова
-    preview = _ap_preview(field)
-    warn = _en_warning(_ap_preview("desc_ru"), _ap_preview("desc_en")) if field.startswith("desc") else ""
+    preview = _ap_preview(field, gta)
+    warn = _en_warning(_ap_preview("desc_ru", gta), _ap_preview("desc_en", gta)) if field.startswith("desc") else ""
     return (f"✅ {AP_LABELS[field]} сохранено.\n\nПревью ({len(preview)}):\n<code>{esc(preview)}</code>{warn}",
-            [_back("apt")], None)
+            [_back("apt:gta" if gta else "apt")], None)
 
 
 def in_ap_durations(uid, text, _):

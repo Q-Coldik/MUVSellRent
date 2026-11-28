@@ -6,6 +6,8 @@
 
 Плагин бесплатный, код открыт — это один файл [`MUVSellRent.py`](MUVSellRent.py).
 
+Плагины для других площадок: Playerok — [MUVSellRent-Playerok](https://github.com/Q-Coldik/MUVSellRent-Playerok), Starvell — [MUVSellRent-Starvell](https://github.com/Q-Coldik/MUVSellRent-Starvell), GGSEL — [MUVSellRent-GGSEL](https://github.com/Q-Coldik/MUVSellRent-GGSEL), Юмаркет — [MUVSellRent-YooMarket](https://github.com/Q-Coldik/MUVSellRent-YooMarket).
+
 ## Что умеет
 
 ### Выдача и покупатели

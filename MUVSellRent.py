@@ -42,9 +42,9 @@ if TYPE_CHECKING:
 
 # NAME / VERSION / DESCRIPTION / CHANGELOG / COMPAT / MAP_FILE — по одной строке: их читает сайт (/api/plugins)
 NAME = "MUVSell Rent"
-VERSION = "1.2.31"
+VERSION = "1.2.32"
 DESCRIPTION = "Перепродажа аренды Steam и GTA 6 на PS5 с MUVSell на FunPay: автовыдача, запрос кода входа PS5, коды Steam Guard, синхронизация наличия и цен, автовыставление лотов, статистика."
-CHANGELOG_CURRENT = "1.2.31: GTA 6 на PS5 — код входа из чата снова принимается автоматически (раньше бот его не видел: у заказа и у сообщения FunPay разные id чата). Новое: продление аренды PS5 командой !продление N (временный лот, время добавится к той же аренде, вход не нужен; если аренда уже закончилась — новая аренда с новым кодом), !время для GTA 6, команды в сообщении после входа и в !помощь.\n1.2.30: GTA 6 на PS5 — если MUVSell отменил аренду, возврат FunPay оформляется, только когда заказ ещё оплачен; без лишнего уведомления «проверьте возврат» после автовозврата. Завершённые заказы PS5 больше не опрашиваются.\n1.2.29: исправлены цены GTA 6 на произвольные сроки. Автовыставление и пересчёт берут тариф PS5. После перезапуска Cardinal для уже выставленных лотов нажмите «Пересчитать все лоты»."
+CHANGELOG_CURRENT = "1.2.32: GTA 6 на PS5 — за 30 мин. (настройка «Предупреждать за») до конца аренды покупателю приходит напоминание с командой !продление. Все сообщения GTA 6 (запрос кода, вход подтверждён, напоминание, продление, конец аренды) теперь можно изменить в «📝 Шаблоны сообщений».\n1.2.31: GTA 6 на PS5 — код входа из чата снова принимается автоматически (раньше бот его не видел: у заказа и у сообщения FunPay разные id чата). Новое: продление аренды PS5 командой !продление N (временный лот, время добавится к той же аренде, вход не нужен; если аренда уже закончилась — новая аренда с новым кодом), !время для GTA 6, команды в сообщении после входа и в !помощь.\n1.2.30: GTA 6 на PS5 — если MUVSell отменил аренду, возврат FunPay оформляется, только когда заказ ещё оплачен; без лишнего уведомления «проверьте возврат» после автовозврата. Завершённые заказы PS5 больше не опрашиваются.\n1.2.29: исправлены цены GTA 6 на произвольные сроки. Автовыставление и пересчёт берут тариф PS5. После перезапуска Cardinal для уже выставленных лотов нажмите «Пересчитать все лоты»."
 CREDITS = "@MUVSell"
 UUID = "ce1c0a2b-f7df-4a0d-90d3-31012b5ab720"
 SETTINGS_PAGE = True
@@ -192,6 +192,23 @@ TEXTS = {  # сообщения покупателю в чат FunPay и тек�
     "off_none": "🔎 Не вижу у вас оффлайн-игр. Если только что оплатили — подождите минуту и повторите.",
     "off_code_limit": "⏳ Код для {login} сейчас не выдать: {reason}",
     "off_no_guard": "🔓 Для {login} код Steam Guard не нужен — входите только по логину и паролю.",
+    "psn_prompt": ("🎮 GTA 6 на PS5 — заказ принят.\n\n"
+                   "Теперь на консоли нажмите «Добавить пользователя» → «Играть как гость» → «Войти другим способом».\n"
+                   "Пришлите сюда 6 цифр с экрана PS5 или ссылку QR-кода входа. Не закрывайте экран входа, пока мы не "
+                   "подтвердим код.\n\nПодтверждение обычно занимает около минуты. Срок аренды начнётся сразу после "
+                   "выдачи доступа. Не отправляйте пароль от своего PSN-аккаунта.\n\n💾 На аккаунте есть подписка PS Plus "
+                   "(PlayStation Plus). Во время аренды можно сохранять игровой прогресс и загружать сохранения в облако "
+                   "PS Plus. Облако привязано к общему аккаунту, поэтому другие арендаторы могут перезаписать сохранения."),
+    "psn_started": ("✅ Вход подтверждён, GTA 6 готова к запуску. Аренда — до {expires}.\n\n"
+                    "🔄 Продлить: {word} 3 — на 3 часа, {word} 2д — на 2 дня. Время добавится к этой аренде, "
+                    "входить заново не нужно.\n⏱ Сколько осталось: !время"),
+    "psn_warn": ("⏳ Аренда GTA 6 на PS5 закончится через {left} ({expires}).\n"
+                 "Продлить эту же аренду: напишите {word} и срок, например {word} 3 — время добавится, входить заново "
+                 "не нужно.\nНовая покупка лота — это новая аренда и новый вход на PS5."),
+    "psn_ext_usage": "🔄 Как продлить GTA 6: напишите {word} и срок — часы или дни.\nНапример: {word} 3 или {word} 2д",
+    "psn_extended": ("✅ Готово! Аренда GTA 6 на PS5 продлена на {time}.\n"
+                     "🎮 Вход тот же — ничего вводить не нужно.\n🕒 Играйте до {expires}"),
+    "psn_ended": "⌛ Время аренды GTA 6 закончилось. Аккаунт будет выведен с консоли.",
     "ext_title_ru": "⏩ ПРОДЛЕНИЕ {game} на {time} #{tag}",
     "ext_title_en": "EXTENSION {game} for {time} #{tag}",
     "ext_desc_ru": ("Персональный лот для продления аренды {game} на {time}. После оплаты время добавится к вашему "
@@ -269,6 +286,9 @@ TEXT_LABELS = {
     "off_delivery": "💿 Выдача оффлайн-игры (навсегда)", "off_creds": "💿 Данные оффлайн-игры (!офлайн)",
     "off_none": "🔎 Нет оффлайн-игр", "off_code_limit": "⏳ Лимит кодов оффлайн-игры",
     "off_no_guard": "🔓 Оффлайн-аккаунт без Steam Guard",
+    "psn_prompt": "🎮 GTA 6 PS5: запрос кода входа", "psn_started": "✅ GTA 6 PS5: вход подтверждён",
+    "psn_warn": "⏳ GTA 6 PS5: аренда скоро закончится", "psn_ext_usage": "❔ GTA 6 PS5: как продлить",
+    "psn_extended": "🔄 GTA 6 PS5: аренда продлена", "psn_ended": "🏁 GTA 6 PS5: аренда закончилась",
     "ext_title_ru": "🏷 Название лота продления (RU)", "ext_title_en": "🏷 Название лота продления (EN)",
     "ext_desc_ru": "🇷🇺 Описание лота продления (RU)", "ext_desc_en": "🇬🇧 Описание лота продления (EN)",
 }
@@ -1694,13 +1714,15 @@ def _gta_map():
     return next((x for x in MAPS if x.get("game_id") == GTA_GAME_ID), None)
 
 
-def _psn_hint() -> str:
-    """Команды покупателя GTA 6 — после подтверждения входа."""
-    if not S.get("ext_cmd"):
-        return "\n\n⏱ Сколько осталось: !время"
+def _psn_t(key: str, **kw) -> str:
+    """Шаблон сообщения GTA 6 на PS5 (по-русски). Команда продления выключена — строки с ней не пишем."""
     word = S.get("ext_word") or "!продление"
-    return (f"\n\n🔄 Продлить: {word} 3 — на 3 часа, {word} 2д — на 2 дня. Время добавится к этой аренде, "
-            "входить заново не нужно.\n⏱ Сколько осталось: !время")
+    text = _t(key, "ru", **kw)
+    for k, v in {"word": word, "expires": "—", "left": "", "time": ""}.items():
+        text = text.replace("{" + k + "}", str(v))
+    if not S.get("ext_cmd") and key != "psn_ext_usage":
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(ln for ln in text.split("\n") if word not in ln)).strip()
+    return text
 
 
 def _new_psn_rental(api: Api, m: dict, order, hours: int):
@@ -1726,19 +1748,11 @@ def _new_psn_rental(api: Api, m: dict, order, hours: int):
     _save("psn_orders")
     _sale("new", rec, rec["hours"], float(rental.get("priceRub") or 0), order)
     if rec["status"] == "await_code":
-        prompt = (
-            "🎮 GTA 6 на PS5 — заказ принят.\n\n"
-            "Теперь на консоли нажмите «Добавить пользователя» → «Играть как гость» → «Войти другим способом».\n"
-            "Пришлите сюда 6 цифр с экрана PS5 или ссылку QR-кода входа. Не закрывайте экран входа, пока мы не подтвердим код.\n\n"
-            "Подтверждение обычно занимает около минуты. Срок аренды начнётся сразу после выдачи доступа. "
-            f"Не отправляйте пароль от своего PSN-аккаунта.\n\n💾 {GTA_SAVES_RU}"
-        )
-        if not _send(order.chat_id, prompt):
+        if not _send(order.chat_id, _psn_t("psn_prompt")):
             _notify(f"⚠️ Не удалось запросить у покупателя код PS5 по заказу #{order.id} — отправьте инструкцию в чат вручную.", order.id)
         _notify(f"🎮 Заказ GTA 6 на PS5 #{order.id}: жду код входа от <b>{esc(rec['buyer'])}</b>.", order.id, cat="sales")
     elif rec["status"] == "active":
-        until = _when(rec["exp"], rec["lang"]) if rec.get("exp") else ""
-        _send(order.chat_id, f"✅ Вход в GTA 6 уже подтверждён. Аренда активна{f' до {until}' if until else ''}." + _psn_hint())
+        _send(order.chat_id, _psn_t("psn_started", expires=_when(rec["exp"]) if rec.get("exp") else "—"))
     elif rec["status"] == "approving":
         _send(order.chat_id, "🔐 Код уже принят, проверяю вход на PS5. Оставьте экран входа открытым.")
     elif rec["status"] == "refunded":
@@ -1812,8 +1826,7 @@ def _psn_tick():
             rec["last_error"] = o.get("error")
             _send(rec.get("chat"), "⚠️ Вход не подтвердился. На PS5 обновите код и пришлите новый код или QR-ссылку в этот чат.")
         elif status == "active" and prev != "active":
-            until = _when(rec.get("exp"), rec.get("lang")) if rec.get("exp") else ""
-            _send(rec.get("chat"), f"✅ Вход подтверждён, GTA 6 готова к запуску. Аренда началась{f' — до {until}' if until else ''}." + _psn_hint())
+            _send(rec.get("chat"), _psn_t("psn_started", expires=_when(rec["exp"]) if rec.get("exp") else "—"))
             _notify(f"✅ GTA 6 запущена для <b>{esc(rec.get('buyer') or '')}</b> по заказу #{rec['order']}; срок {_dur(int(rec['hours']))}.", rec["order"], cat="sales")
         elif status == "refunded" and prev != "refunded":
             done = False
@@ -1832,12 +1845,22 @@ def _psn_tick():
             if not S.get("auto_refund"):
                 _notify(f"⚠️ Заказ GTA 6 #{rec['order']} отменён на MUVSell — требуется проверить возврат FunPay.", rec["order"], cat="refunds")
         elif status == "done" and prev not in ("done", "refunded"):
-            _send(rec.get("chat"), "⌛ Время аренды GTA 6 закончилось. Аккаунт будет выведен с консоли.")
+            _send(rec.get("chat"), _psn_t("psn_ended"))
             _notify(f"⌛ Завершилась аренда GTA 6 на PS5, заказ #{rec['order']}.", rec["order"], cat="ended")
         if status in ("done", "refunded") and not rec.get("final_at"):
             rec["final_at"] = now
         if status != prev or rec.get("exp") != old_exp:
             changed = True
+    warn = float(S.get("warn_min") or 0) * 60
+    for rec in PSN_ORDERS.values():
+        if rec.get("status") != "active" or not rec.get("exp"):
+            continue
+        left = float(rec["exp"]) - now
+        if rec.get("warned") and left > warn:  # продлили — предупредим снова перед новым концом
+            rec["warned"], changed = False, True
+        elif warn and 0 < left <= warn and not rec.get("warned"):
+            rec["warned"], changed = True, True
+            _send(rec.get("chat"), _psn_t("psn_warn", left=_left_text(left), expires=_when(rec["exp"])))
     if changed:
         _save("psn_orders")
 
@@ -2678,13 +2701,12 @@ def _cmd_ext_lot(chat_id, buyer: str, arg: str):
 
 def _cmd_psn_ext(chat_id, buyer: str, span: str):
     """!продление N для GTA 6 на PS5: временный лот, оплата продлевает ту же аренду MUVSell."""
-    word = S.get("ext_word") or "!продление"
     r = _psn_live(buyer)[-1]
     if r.get("status") != "active":
         return _send(chat_id, "⏳ Продлить можно после подтверждения входа — сначала пришлите сюда 6 цифр с экрана PS5.")
     hours = _one_hours(span) if re.search(r"\d", span) else None
     if not hours:
-        return _send(chat_id, f"🔄 Как продлить GTA 6: напишите {word} и срок — часы или дни.\nНапример: {word} 3 или {word} 2д")
+        return _send(chat_id, _psn_t("psn_ext_usage"))
     if not MIN_HOURS <= hours <= MAX_HOURS:
         return _send(chat_id, f"⚠️ Продлить можно на срок от {MIN_HOURS} до {MAX_HOURS} ч за раз.")
     m = _gta_map()
@@ -2716,8 +2738,8 @@ def _pay_psn_ext(order, e: dict):
             rec["hours"] = int(o.get("hours") or int(rec.get("hours") or 0) + hours)
             _save("psn_orders")
             _sale("ext", rec, hours, float(api.psn_cost(hours) or 0), order)
-            _send(order.chat_id, f"✅ Готово! Аренда GTA 6 на PS5 продлена на {_dur(hours)}.\n"
-                                 f"🎮 Вход тот же — ничего вводить не нужно.\n🕒 Играйте до {_when(rec['exp'])}")
+            rec["warned"] = False
+            _send(order.chat_id, _psn_t("psn_extended", time=_dur(hours), expires=_when(rec["exp"])))
             return _notify(f"✅ Продлена аренда GTA 6 на PS5 для <b>{esc(rec.get('buyer') or '')}</b>: +{_dur(hours)}",
                            order.id, cat="sales")
         if err != "no_stock":  # 409 — аренда уже не идёт: ниже выдаём новую

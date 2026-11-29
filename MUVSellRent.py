@@ -42,9 +42,9 @@ if TYPE_CHECKING:
 
 # NAME / VERSION / DESCRIPTION / CHANGELOG / COMPAT / MAP_FILE — по одной строке: их читает сайт (/api/plugins)
 NAME = "MUVSell Rent"
-VERSION = "1.2.29"
+VERSION = "1.2.31"
 DESCRIPTION = "Перепродажа аренды Steam и GTA 6 на PS5 с MUVSell на FunPay: автовыдача, запрос кода входа PS5, коды Steam Guard, синхронизация наличия и цен, автовыставление лотов, статистика."
-CHANGELOG_CURRENT = "1.2.29: исправлены цены GTA 6 на произвольные сроки. Автовыставление и пересчёт берут тариф PS5. После перезапуска Cardinal для уже выставленных лотов нажмите «Пересчитать все лоты»."
+CHANGELOG_CURRENT = "1.2.31: GTA 6 на PS5 — код входа из чата снова принимается автоматически (раньше бот его не видел: у заказа и у сообщения FunPay разные id чата). Новое: продление аренды PS5 командой !продление N (временный лот, время добавится к той же аренде, вход не нужен; если аренда уже закончилась — новая аренда с новым кодом), !время для GTA 6, команды в сообщении после входа и в !помощь.\n1.2.30: GTA 6 на PS5 — если MUVSell отменил аренду, возврат FunPay оформляется, только когда заказ ещё оплачен; без лишнего уведомления «проверьте возврат» после автовозврата. Завершённые заказы PS5 больше не опрашиваются.\n1.2.29: исправлены цены GTA 6 на произвольные сроки. Автовыставление и пересчёт берут тариф PS5. После перезапуска Cardinal для уже выставленных лотов нажмите «Пересчитать все лоты»."
 CREDITS = "@MUVSell"
 UUID = "ce1c0a2b-f7df-4a0d-90d3-31012b5ab720"
 SETTINGS_PAGE = True
@@ -903,6 +903,10 @@ class Api:
     def psn_code(self, order_id: str, code: str):
         return self.call("POST", f"/psn/orders/{quote(str(order_id), safe='')}/code", {"code": code})
 
+    def psn_extend(self, order_id: str, hours: int, request_id: str):
+        return self.paid(f"/psn/orders/{quote(str(order_id), safe='')}/extend",
+                         {"term": f"{hours}h", "payWith": _pay(), "requestId": request_id})
+
     def cost(self, game_id: str, hours: int):
         data, _ = self.call("POST", "/rental/quote", {"gameId": game_id, "durationKey": f"{hours}h", "qty": 1})
         return float(data["totalRub"]) if data and data.get("totalRub") is not None else None
@@ -1672,6 +1676,33 @@ def _new_rental(api: Api, m: dict, order, hours: int):
     return rec, None
 
 
+def _psn_live(buyer: str) -> list:
+    """Незавершённые аренды GTA 6 покупателя (ник без учёта регистра)."""
+    b = str(buyer or "").lower()
+    return [r for r in PSN_ORDERS.values()
+            if b and str(r.get("buyer") or "").lower() == b and r.get("status") in ("await_code", "approving", "active")]
+
+
+def _psn_view(r: dict) -> dict:
+    """Аренда PS5 в виде записи аренды — для лота продления."""
+    return {"id": f"psn:{r['psn_id']}", "psn_id": r["psn_id"], "login": "PS5", "game": r.get("game") or "GTA 6 (PS5)",
+            "game_id": GTA_GAME_ID, "order": r.get("order"), "buyer": r.get("buyer"), "lang": r.get("lang"),
+            "exp": r.get("exp") or 0}
+
+
+def _gta_map():
+    return next((x for x in MAPS if x.get("game_id") == GTA_GAME_ID), None)
+
+
+def _psn_hint() -> str:
+    """Команды покупателя GTA 6 — после подтверждения входа."""
+    if not S.get("ext_cmd"):
+        return "\n\n⏱ Сколько осталось: !время"
+    word = S.get("ext_word") or "!продление"
+    return (f"\n\n🔄 Продлить: {word} 3 — на 3 часа, {word} 2д — на 2 дня. Время добавится к этой аренде, "
+            "входить заново не нужно.\n⏱ Сколько осталось: !время")
+
+
 def _new_psn_rental(api: Api, m: dict, order, hours: int):
     """Создаёт аренду GTA 6, затем получает от покупателя код PS5 в чат FunPay."""
     if hours < MIN_HOURS or hours > MAX_HOURS:
@@ -1707,7 +1738,7 @@ def _new_psn_rental(api: Api, m: dict, order, hours: int):
         _notify(f"🎮 Заказ GTA 6 на PS5 #{order.id}: жду код входа от <b>{esc(rec['buyer'])}</b>.", order.id, cat="sales")
     elif rec["status"] == "active":
         until = _when(rec["exp"], rec["lang"]) if rec.get("exp") else ""
-        _send(order.chat_id, f"✅ Вход в GTA 6 уже подтверждён. Аренда активна{f' до {until}' if until else ''}.")
+        _send(order.chat_id, f"✅ Вход в GTA 6 уже подтверждён. Аренда активна{f' до {until}' if until else ''}." + _psn_hint())
     elif rec["status"] == "approving":
         _send(order.chat_id, "🔐 Код уже принят, проверяю вход на PS5. Оставьте экран входа открытым.")
     elif rec["status"] == "refunded":
@@ -1721,8 +1752,11 @@ def _psn_code_message(msg):
     if not (re.fullmatch(r"\d{6,8}", text) or re.match(r"https?://id\.sonyentertainmentnetwork\.com/id/PSsignin", text, re.I)):
         return False
     chat = str(getattr(msg, "chat_id", ""))
+    # у заказа FunPay чат — «users-1-2», у сообщения — числовой id: сверяем и по нику покупателя
+    who = str(getattr(msg, "author", "") or getattr(msg, "chat_name", "") or "").lower()
     rec = next((r for r in reversed(list(PSN_ORDERS.values()))
-                if str(r.get("chat")) == chat and r.get("status") == "await_code"), None)
+                if r.get("status") == "await_code"
+                and (str(r.get("chat")) == chat or (who and str(r.get("buyer") or "").lower() == who))), None)
     if not rec:
         return False
     api = _api()
@@ -1744,6 +1778,18 @@ def _psn_code_message(msg):
 def _psn_tick():
     """Сверяет код, успешный вход, таймауты и окончание аренды PS5 после перезапуска плагина."""
     if not PSN_ORDERS:
+        return
+    now = time.time()
+    for r in PSN_ORDERS.values():
+        if r.get("status") in ("done", "refunded"):
+            r.setdefault("final_at", now)
+    stale = [k for k, r in PSN_ORDERS.items()
+             if r.get("status") in ("done", "refunded") and now - float(r.get("final_at") or now) > 3 * 86400]
+    for k in stale:
+        PSN_ORDERS.pop(k, None)
+    if stale:
+        _save("psn_orders")
+    if all(r.get("status") in ("done", "refunded") for r in PSN_ORDERS.values()):
         return
     api = _api()
     if not api:
@@ -1767,20 +1813,29 @@ def _psn_tick():
             _send(rec.get("chat"), "⚠️ Вход не подтвердился. На PS5 обновите код и пришлите новый код или QR-ссылку в этот чат.")
         elif status == "active" and prev != "active":
             until = _when(rec.get("exp"), rec.get("lang")) if rec.get("exp") else ""
-            _send(rec.get("chat"), f"✅ Вход подтверждён, GTA 6 готова к запуску. Аренда началась{f' — до {until}' if until else ''}.")
+            _send(rec.get("chat"), f"✅ Вход подтверждён, GTA 6 готова к запуску. Аренда началась{f' — до {until}' if until else ''}." + _psn_hint())
             _notify(f"✅ GTA 6 запущена для <b>{esc(rec.get('buyer') or '')}</b> по заказу #{rec['order']}; срок {_dur(int(rec['hours']))}.", rec["order"], cat="sales")
         elif status == "refunded" and prev != "refunded":
+            done = False
             if S.get("auto_refund"):
                 try:
+                    st = cardinal.account.get_order(rec["order"]).status
+                    if str(getattr(st, "name", st)).upper() != "PAID":
+                        raise ValueError(f"статус заказа FunPay: {st}")
                     cardinal.account.refund(rec["order"])
+                    done = True
                     _notify(f"💸 Возврат по заказу GTA 6 #{rec['order']} оформлен после возврата аренды MUVSell.", rec["order"], cat="refunds")
                 except Exception as e:
-                    _notify(f"⚠️ MUVSell вернул аренду GTA 6, но возврат FunPay по заказу #{rec['order']} не прошёл: {esc(str(e)[:160])}.", rec["order"], cat="refunds")
-            _send(rec.get("chat"), "⌛ Время для входа истекло, аренда отменена. Если оплата FunPay ещё не возвращена, напишите продавцу.")
-            _notify(f"⚠️ Заказ GTA 6 #{rec['order']} отменён на MUVSell — требуется проверить возврат FunPay.", rec["order"], cat="refunds")
+                    _notify(f"⚠️ MUVSell вернул аренду GTA 6, но возврат FunPay по заказу #{rec['order']} не сделан: {esc(str(e)[:160])}.", rec["order"], cat="refunds")
+            _send(rec.get("chat"), "⌛ Время для входа истекло, аренда отменена." if done else
+                  "⌛ Время для входа истекло, аренда отменена. Если оплата FunPay ещё не возвращена, напишите продавцу.")
+            if not S.get("auto_refund"):
+                _notify(f"⚠️ Заказ GTA 6 #{rec['order']} отменён на MUVSell — требуется проверить возврат FunPay.", rec["order"], cat="refunds")
         elif status == "done" and prev not in ("done", "refunded"):
             _send(rec.get("chat"), "⌛ Время аренды GTA 6 закончилось. Аккаунт будет выведен с консоли.")
             _notify(f"⌛ Завершилась аренда GTA 6 на PS5, заказ #{rec['order']}.", rec["order"], cat="ended")
+        if status in ("done", "refunded") and not rec.get("final_at"):
+            rec["final_at"] = now
         if status != prev or rec.get("exp") != old_exp:
             changed = True
     if changed:
@@ -2601,6 +2656,9 @@ def _ext_cleanup():
 def _cmd_ext_lot(chat_id, buyer: str, arg: str):
     """!продление [срок] [логин] — создаёт временный лот на этот срок; оплата продлевает ту же аренду."""
     word = S.get("ext_word") or "!продление"
+    ps_rx = r"(?i)(?<!\w)(?:ps5|пс5|gta|гта)(?!\w)"
+    if _psn_live(buyer) and (not _active(buyer) or re.search(ps_rx, arg)):  # GTA 6: Steam-аренд нет или назвал PS5/GTA
+        return _cmd_psn_ext(chat_id, buyer, re.sub(ps_rx, " ", arg))
     logins = {r["login"].lower() for r in _active(buyer)}  # «!продление на 3 часа» — «часа» не логин
     login = next((w for w in arg.split() if w.lower() in logins), "")
     span = " ".join(w for w in arg.split() if w != login)
@@ -2616,6 +2674,57 @@ def _cmd_ext_lot(chat_id, buyer: str, arg: str):
     if same:  # лот на этот срок уже ждёт оплату — повторяем ссылку
         return _send(chat_id, _ext_ready(rec, same))
     _bg(_make_ext_lot, chat_id, buyer, rec, m, hours)
+
+
+def _cmd_psn_ext(chat_id, buyer: str, span: str):
+    """!продление N для GTA 6 на PS5: временный лот, оплата продлевает ту же аренду MUVSell."""
+    word = S.get("ext_word") or "!продление"
+    r = _psn_live(buyer)[-1]
+    if r.get("status") != "active":
+        return _send(chat_id, "⏳ Продлить можно после подтверждения входа — сначала пришлите сюда 6 цифр с экрана PS5.")
+    hours = _one_hours(span) if re.search(r"\d", span) else None
+    if not hours:
+        return _send(chat_id, f"🔄 Как продлить GTA 6: напишите {word} и срок — часы или дни.\nНапример: {word} 3 или {word} 2д")
+    if not MIN_HOURS <= hours <= MAX_HOURS:
+        return _send(chat_id, f"⚠️ Продлить можно на срок от {MIN_HOURS} до {MAX_HOURS} ч за раз.")
+    m = _gta_map()
+    if not m:
+        _send(chat_id, _t("ext_lot_fail", r.get("lang") or "ru"))
+        return _notify(f"❌ Лот продления GTA 6 для <b>{esc(buyer)}</b> не создан: нет привязки лота GTA 6.", r.get("order"))
+    view = _psn_view(r)
+    same = next((e for e in EXT.values() if e["rid"] == view["id"] and int(e["hours"]) == hours
+                 and not e.get("gone") and e["until"] > time.time() + 60), None)
+    if same:
+        return _send(chat_id, _ext_ready(view, same))
+    _bg(_make_ext_lot, chat_id, buyer, view, m, hours)
+
+
+def _pay_psn_ext(order, e: dict):
+    """Оплачен лот продления GTA 6. Аренда идёт — продлеваем её, вход не нужен; уже закончилась — новая аренда
+    на оплаченный срок (покупатель пришлёт новый код)."""
+    api = _api()
+    hours = int(e["hours"]) * max(1, int(order.amount or 1))
+    m = _gta_map() or {"game_id": GTA_GAME_ID, "game": "GTA 6 (PS5)", "lot_id": None, "hours": e["hours"]}
+    if not api:
+        return _fail(order, "no_key", None, m)
+    rec = next((r for r in PSN_ORDERS.values() if str(r.get("psn_id")) == str(e["psn"])), None)
+    if rec and rec.get("status") == "active":
+        data, err = api.psn_extend(rec["psn_id"], hours, f"fp-{order.id}-ext")
+        o = (data or {}).get("order") or {}
+        if not err and o:
+            rec["exp"] = _ts(o.get("endsAt")) or rec.get("exp")
+            rec["hours"] = int(o.get("hours") or int(rec.get("hours") or 0) + hours)
+            _save("psn_orders")
+            _sale("ext", rec, hours, float(api.psn_cost(hours) or 0), order)
+            _send(order.chat_id, f"✅ Готово! Аренда GTA 6 на PS5 продлена на {_dur(hours)}.\n"
+                                 f"🎮 Вход тот же — ничего вводить не нужно.\n🕒 Играйте до {_when(rec['exp'])}")
+            return _notify(f"✅ Продлена аренда GTA 6 на PS5 для <b>{esc(rec.get('buyer') or '')}</b>: +{_dur(hours)}",
+                           order.id, cat="sales")
+        if err != "no_stock":  # 409 — аренда уже не идёт: ниже выдаём новую
+            return _fail(order, err, api, m)
+    new, err = _new_psn_rental(api, m, order, hours)
+    if not new:
+        _fail(order, err, api, m)
 
 
 def _ext_misc(sub, g):
@@ -2668,7 +2777,8 @@ def _make_ext_lot(chat_id, buyer: str, rec: dict, m, hours: int):
                            f"{esc(str(err))}", rec.get("order"))
         e = {"lot_id": str(lot_id), "rid": rec["id"], "buyer": buyer, "chat": chat_id, "game_id": rec["game_id"],
              "game": rec["game"], "hours": hours, "price": price, "map_lot": (m or {}).get("lot_id"),
-             "until": time.time() + max(1, int(S.get("ext_minutes") or 10)) * 60}
+             "until": time.time() + max(1, int(S.get("ext_minutes") or 10)) * 60,
+             **({"psn": rec["psn_id"]} if rec.get("psn_id") else {})}
         with _lock:
             EXT[tag] = e
         _save("extlots")
@@ -2691,6 +2801,8 @@ def _pay_ext(order, tag: str, e: dict):
     _save("extlots")
     if not e.get("gone"):
         _bg(_del_ext_lot, e["lot_id"])  # лот больше не нужен
+    if e.get("psn"):
+        return _pay_psn_ext(order, e)
     api = _api()
     hours = int(e["hours"]) * max(1, int(order.amount or 1))
     rec = _rec(e["rid"])
@@ -2724,11 +2836,14 @@ def _cmd_kick(chat_id, buyer: str, arg: str):
 
 def _cmd_time(chat_id, buyer: str):
     rs, lang = _active(buyer), _lang(buyer)
-    if not rs:
+    ps = [r for r in _psn_live(buyer) if r.get("status") == "active" and r.get("exp", 0) > time.time()]
+    if not rs and not ps:
         return _send(chat_id, _t("no_rental", lang))
-    _send(chat_id, "\n".join(_t("time_left", lang, game=r["game"], login=r["login"],
-                                left=_left_text(r["exp"] - time.time(), lang), expires=_when(r["exp"], lang))
-                             for r in rs))
+    _send(chat_id, "\n".join([_t("time_left", lang, game=r["game"], login=r["login"],
+                                 left=_left_text(r["exp"] - time.time(), lang), expires=_when(r["exp"], lang))
+                              for r in rs] +
+                             [f"⌛ {r.get('game') or 'GTA 6 (PS5)'}: осталось {_left_text(r['exp'] - time.time())} — до {_when(r['exp'])}"
+                              for r in ps]))
 
 
 def _cmd_creds(chat_id, buyer: str, arg: str):
@@ -2756,6 +2871,10 @@ def _commands_text(lang: str = "ru", buyer: str = "") -> str:
             lines += ["• !kick — kick everyone else out of the account", "• !password — change the password"]
         return "\n".join(lines)
     word = S.get("ext_word") or "!продление"
+    b = str(buyer or "").lower()
+    if b and _psn_live(b) and not RENT.get(b) and not off:  # только GTA 6 на PS5 — Steam-команды ему ни к чему
+        return "\n".join(["• !время — сколько осталось"] +
+                         ([f"• {word} 3 — продлить GTA 6 на 3 ч (или {word} 2д — на 2 дня)"] if S.get("ext_cmd") else []))
     lines = [f"• {_code_word()} — код Steam Guard", "• !время — сколько осталось", "• !данные — логин и пароль ещё раз"]
     if off:
         lines.append("• !офлайн — данные оффлайн-игр (навсегда) ещё раз")
@@ -2828,7 +2947,7 @@ def _on_command(chat_id, buyer, text: str):
         return
     cmd, _, arg = (text or "").strip().partition(" ")
     cmd, arg, buyer = cmd.lower(), arg.strip(), buyer.lower()
-    if buyer not in RENT and buyer not in OBUY:  # плагин ничего ему не выдавал — молчим: на !код может отвечать другой плагин
+    if buyer not in RENT and buyer not in OBUY and not _psn_live(buyer):  # плагин ничего ему не выдавал — молчим: на !код может отвечать другой плагин
         return
     if cmd == _code_word():
         handler = _cmd_code
